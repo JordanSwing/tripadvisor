@@ -11,6 +11,7 @@ from .nlu import route_and_extract
 from .policy import derive, invalidate, evaluate_policy, required_missing
 
 QUOTES: dict[str, dict] = {}
+BOOKING_IDEMPOTENCY: dict[tuple[str, str], str] = {}
 DISCLAIMER = "Demo only. No real booking or charge is made."
 
 
@@ -193,6 +194,16 @@ def quote_booking(ctx: dict, session_id: str, categories: list[str] | None = Non
 
 
 def create_booking(ctx: dict, session_id: str, quote_id: str, card_last4: str = "4242", idempotency_key: str | None = None) -> dict:
+    if idempotency_key:
+        existing_id = BOOKING_IDEMPOTENCY.get((session_id, idempotency_key))
+        if existing_id:
+            existing = next((b for b in ctx.get("bookings", []) if b.get("booking_id") == existing_id), None)
+            if existing:
+                if not existing.get("card"):
+                    items = [{"category": i.get("category"), "title": i.get("title"), "price": i.get("price"), "status": "confirmed"} for i in existing.get("items", [])]
+                    existing["card"] = _booking_card("confirmed", items, existing.get("total"), quote_id=existing.get("quote_id"),
+                                                     booking_id=existing["booking_id"], confirmation_code=existing.get("confirmation_code"))
+                return existing
     q = QUOTES.get(quote_id)
     if not q or q["session_id"] != session_id:
         raise KeyError("quote_not_found")
@@ -224,6 +235,8 @@ def create_booking(ctx: dict, session_id: str, quote_id: str, card_last4: str = 
                "categories": cats, "items": b_items, "total": q["total"], "created_at": now_iso(),
                "is_simulated": True, "warnings": []}
     ctx["bookings"].append(booking)
+    if idempotency_key:
+        BOOKING_IDEMPOTENCY[(session_id, idempotency_key)] = booking_id
     if ctx["pending"].get("booking_quote_id") == quote_id:
         ctx["pending"]["booking_quote_id"] = None
     card_items = [{"category": i["category"], "title": i["title"], "price": i["price"], "status": "confirmed"} for i in q["items"]]

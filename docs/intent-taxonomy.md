@@ -110,10 +110,13 @@ S = shared, C = category-specific. **Req** = required before dispatch. **Derived
 | `shared.party` | {adults, children, child_ages, luggage_count} | all | — | default `{adults:1, children:0}` (shown as chip) |
 | `shared.budget` | {level, max_total, scope} | ranking | — | profile |
 | `shared.trip_style` | enum | policy | — | inferred from cues ("road trip") |
+| `shared.flexible_dates` | bool | flight, hotel | — | false (default) |
 | `flight.trip_type` | round_trip \| one_way \| multi_city | flight | — | default round_trip if end_date, else one_way |
 | `flight.cabin` | enum | flight | — | profile / default economy |
 | `flight.nonstop_only` | bool | flight | — | profile / default false |
 | `flight.preferred_airlines` | string[] | flight | — | — |
+| `flight.origin_airport` | IATA | flight | — | = origin_city airport |
+| `flight.destination_airport` | IATA | flight | — | = destination_city airport |
 | `flight.departure_time_pref` | enum | flight | — | default any |
 | `hotel.city` | place | hotel | hotel | = destination (inferred) |
 | `hotel.check_in` / `check_out` | date | hotel | hotel | = flight arrival / return dep., else shared dates |
@@ -121,6 +124,7 @@ S = shared, C = category-specific. **Req** = required before dispatch. **Derived
 | `hotel.room_type` | enum | hotel | — | default any |
 | `hotel.room_count` | int | hotel | — | ceil(adults/2) (default) |
 | `hotel.star_rating_min` | 1–5 | hotel | — | profile / budget level |
+| `hotel.amenities` | string[] | hotel | — | profile / user stated |
 | `transfer.direction` | pickup \| dropoff \| both | transfer | — | default pickup |
 | `transfer.flight_number` | string | transfer | — | selected flight |
 | `transfer.airport` | IATA | transfer | transfer | arrival airport |
@@ -139,9 +143,11 @@ S = shared, C = category-specific. **Req** = required before dispatch. **Derived
 | `car_rental.dropoff_location` | location | car | — | return departure airport |
 | `car_rental.dropoff_datetime` | datetime | car | car | return departure − 3 h |
 | `activities.interests` | string[] | activities, itinerary | — | profile |
+| `activities.dates` | date[] | activities | — | trip dates |
 | `activities.pace` / `itinerary.pace` | relaxed \| moderate \| packed | activities, itinerary | — | default moderate |
 | `activities.kid_friendly` | bool | activities | — | inferred true if children > 0 |
 | `itinerary.must_see` | string[] | itinerary | — | — |
+| `itinerary.day_count` | int | itinerary | — | derived from start/end dates |
 
 If a required slot has no flight selection to derive from, the agent falls back to the shared dates/destination. For car and transfer, without a flight, the default times are 12:00 pickup on `start_date` and 10:00 drop-off on `end_date`. These are marked `default` and shown with a chip.
 
@@ -149,7 +155,7 @@ If a required slot has no flight selection to derive from, the agent falls back 
 
 Rules are evaluated top-down; the first match wins.
 
-| # | Condition | Action | `ground_plan.car_trigger` / `suppression_reason` |
+| # | Condition | Action | ground plan `car_trigger` / `suppression_reason` |
 |---|---|---|---|
 | 1 | `car_rental.drives=false` or `has_license=false` | Never suggest or run car; if user explicitly asks, explain and offer transfer | `suppression_reason=user_declined_driving` / `no_license` |
 | 2 | `driver_age < 21` | Do not run car search; explain minimum age 21; offer transfer | `driver_under_21` |
@@ -187,7 +193,7 @@ If the user explicitly asks for both an airport-pickup car and an airport transf
 - **Gate:** for each routed intent, if a required slot (§3) is missing after derivation, the API emits `clarification` for that intent and does not dispatch it. Other complete intents still run.
 - **One question per turn**, merging missing slots across intents in natural order (where → when → who). Maximum 2 slots per question.
 - **Ambiguity** (city, date like "next weekend" around month boundaries, "the cheaper one" with no cards) produces a clarification with `options`.
-- **Pending state:** the question is stored in `pending.clarification`. The next turn is first interpreted as an answer. NLU receives the pending question in its prompt. If the reply answers it, the API fills the slots and resumes the original intent automatically.
+- **Pending state:** the question is stored in pending clarification state. The next turn is first interpreted as an answer. NLU receives the pending question in its prompt. If the reply answers it, the API fills the slots and resumes the original intent automatically.
 - **Attempts:** after 2 failed attempts for the same slot, the API applies a visible default where one exists (`provenance=default`, chip shown). Otherwise it asks the user to type the value in a specific format.
 - **Don't ask for derivable slots.** Never ask for check-in if a flight or start date exists. Never ask room count. Driver age is the exception: it is always asked explicitly before the first car search unless it comes from the profile.
 - **Confirm defaults lightly:** inferred/default slots are not questions. They are chips in the UI and mentioned once in the reply ("I assumed 1 room for 2 adults").

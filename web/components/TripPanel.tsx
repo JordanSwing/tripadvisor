@@ -30,19 +30,19 @@ const GROUPS: [string, string[]][] = [
   ["Activities & plan", ["activities.interests", "itinerary.pace"]],
 ];
 
-function fmtValue(slot: Slot): string {
-  const v = slot.value;
+function fmtValue(slot: Slot<any>): string {
+  const v: any = slot.value;
   if (v == null) return "";
   if (typeof v === "object") {
-    if ("name" in v) return v.name;
-    if ("adults" in v) return `${v.adults} adult${v.adults === 1 ? "" : "s"}` + (v.children ? `, ${v.children} child${v.children === 1 ? "" : "ren"}` : "");
+    if (typeof v.name === "string") return v.name;
+    if (typeof v.adults === "number") return `${v.adults} adult${v.adults === 1 ? "" : "s"}` + (v.children ? `, ${v.children} ${v.children === 1 ? "child" : "children"}` : "");
     if ("level" in v) return v.level || "—";
     return JSON.stringify(v);
   }
   if (Array.isArray(v)) return v.join(", ");
   return String(v);
 }
-const getSlot = (ctx: TripContext, path: string): Slot | null => {
+const getSlot = (ctx: TripContext, path: string): Slot<any> | null => {
   const [sec, key] = path.split(".");
   return (ctx as any)[sec]?.[key] || null;
 };
@@ -71,7 +71,7 @@ export default function TripPanel({ open, onClose, context, busy, onAction, onPa
     const setIf = (path: string, val: any) => {
       const cur = getSlot(context, path);
       const oldv = cur?.value;
-      const cmp = typeof oldv === "object" && oldv?.name ? oldv.name : oldv;
+      const cmp = typeof oldv === "object" && oldv && (oldv as any).name ? (oldv as any).name : oldv;
       if (val !== "" && val != null && cmp !== val) ops.push({ op: "set", path, value: val });
     };
     setIf("shared.start_date", form.start_date);

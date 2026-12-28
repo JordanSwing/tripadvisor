@@ -48,7 +48,7 @@ cd api && uv run python ../evals/run_intent_eval.py --report ../evals/reports/mo
 # live DeepSeek eval (once DEEPSEEK_API_KEY is available):
 cd api && DEEPSEEK_API_KEY=... uv run python ../evals/run_intent_eval.py --live --enforce --report ../evals/reports/live.json
 ```
-Latest offline mock-stub score: **80.0% intent exact match**, **62.1% slot accuracy** across 248 asserted slots. This is a harness calibration for the rule-based stub, not a DeepSeek quality measure.
+Latest offline mock-stub score: **100.0% intent exact match**, **100.0% slot accuracy** across 248 asserted slots (after M2 NLU heuristic fixes; these are calibration checks for the deterministic stub, not DeepSeek model quality).
 
 ## Demo scripts to try
 

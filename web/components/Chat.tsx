@@ -25,6 +25,7 @@ export default function Chat() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastRequestRef = useRef<{ text: string; action?: any } | null>(null);
 
   const refreshContext = useCallback(async (sid: string) => {
     try { const r = await getContext(sid); setContext(r.trip_context); } catch {}
@@ -69,6 +70,7 @@ export default function Chat() {
     if (!sessionId || busy) return;
     const trimmed = (text || "").trim();
     if (!trimmed && !action) return;
+    lastRequestRef.current = { text: trimmed, action };
     setError(null); setBusy(true); setInput("");
     const localAssistantId = "local-" + Date.now();
     if (trimmed) {
@@ -88,7 +90,7 @@ export default function Chat() {
           cardsAcc.push(ev.card);
           setMessages(prev => prev.map(m => m.message_id === localAssistantId ? { ...m, cards: [...cardsAcc], text: textAcc } : m));
         } else if (ev.type === "clarification") {
-          setMessages(prev => prev.map(m => m.message_id === localAssistantId ? { ...m, clarification: { question: ev.question, options: ev.options || [] } } : m));
+          setMessages(prev => prev.map(m => m.message_id === localAssistantId ? { ...m, clarification: { question: ev.question || "", options: ev.options || [] } } : m));
         } else if (ev.type === "suggestions") {
           setMessages(prev => prev.map(m => m.message_id === localAssistantId ? { ...m, suggestions: ev.items || [] } : m));
         } else if (ev.type === "slot_update") {
@@ -186,7 +188,10 @@ export default function Chat() {
         {error && (
           <div role="alert" className="mx-3 mt-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 flex justify-between gap-2 items-start">
             <span>{error}</span>
-            <button onClick={() => setError(null)} aria-label="Dismiss error" className="shrink-0 font-bold">×</button>
+            <div className="flex gap-1.5 shrink-0">
+              <button onClick={() => { const r = lastRequestRef.current; if (r && !busy) send(r.text, r.action); }} disabled={busy} className="rounded bg-red-600 text-white px-2 py-0.5 text-[10px] font-semibold disabled:opacity-50">Retry</button>
+              <button onClick={() => setError(null)} aria-label="Dismiss error" className="font-bold px-1">×</button>
+            </div>
           </div>
         )}
         {toast && <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 rounded-full bg-slate-900/85 text-white text-xs px-3 py-1.5">{toast}</div>}
@@ -217,7 +222,9 @@ export default function Chat() {
                 {m.cards && m.cards.length > 0 && (
                   <div className="w-full mt-2 space-y-2">
                     {m.cards.map((c, ci) => {
-                      const stale = c.status === "stale" || (!!c.category && !!context?.results?.[c.category] && context.results[c.category].status === "stale");
+                      const cat = c.category;
+                      const resStale = cat && cat !== "booking" && cat !== "ground" && (context?.results as any)?.[cat]?.status === "stale";
+                      const stale = c.status === "stale" || !!resStale;
                       return <CardRenderer key={c.card_id || ci} card={c} stale={stale} busy={busy} onSelect={onSelect} onAction={onAction} />;
                     })}
                   </div>

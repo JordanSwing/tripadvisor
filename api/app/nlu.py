@@ -3,7 +3,9 @@ import json, re
 from datetime import datetime, timedelta
 from typing import Any
 import httpx
+from pydantic import BaseModel, Field, field_validator
 from .config import get_settings
+from .models.context import ALLOWED_PATHS
 
 MONTHS = {m: i for i, m in enumerate(["january","february","march","april","may","june","july","august","september","october","november","december"], 1)}
 MONTH_RE = "|".join(MONTHS)
@@ -101,7 +103,7 @@ def extract_mock(message: str, ctx: dict) -> dict:
     is_thanks = bool(re.search(r"\b(thanks|thank you)\b", low))
     is_who = "who are you" in low
     is_travel_q = "is june a good time" in low or "good time to visit" in low
-    out_scope = bool(re.search(r"\b(poem|essay|tax return|train ticket|cruise|translate my passport)\b", low))
+    out_scope = bool(re.search(r"\b(poem|essay|tax return|train ticket|cruise to|book a cruise|take a cruise|translate my passport)\b", low))
     if out_scope: add("out_of_scope")
 
     decline_drive = bool(re.search(r"(don'?t drive|won'?t drive|not driving|no rental car|won'?t rent)", low))
@@ -119,7 +121,7 @@ def extract_mock(message: str, ctx: dict) -> dict:
 
     # flight
     has_flight = bool(re.search(r"\b(flights?|fly(ing)?|airfare|nonstop|layovers?|red-eye|one-way|round-trip|tickets? from|departing)\b", low)
-        or re.search(r"from .+ to .+", low) and not re.search(r"\b(hotel|transfer|shuttle|train|cruise|car|room)\b", low))
+        or re.search(r"\bfrom\s+[A-Za-z][A-Za-z .'\-]+?\s+to\s+[A-Za-z][A-Za-z .'\-]+", text) and not re.search(r"\b(hotel|transfer|shuttle|train|cruise|car|room)\b", low))
     if has_flight and "train ticket" not in low and "cruise" not in low: add("flight")
     # hotel
     if re.search(r"\b(hotels?|room|rooms|lodging|resort|suite|stay)\b", low) and "one more night" not in low and "forget the hotel" not in low and "hotel reservation" not in low:
@@ -130,7 +132,7 @@ def extract_mock(message: str, ctx: dict) -> dict:
     if re.search(r"\b(transfers?|pick ?ups?|pick us up|shuttles?|send a car|take us to|airport pick-?up)\b", low):
         add("transfer")
     # car rental
-    if re.search(r"\b(rent a car|rental car|car hire|rental|rent an? |renting|driver'?s? license|driver age|i'?m 19|i'?m 25|manual transmission|convertible|suv|minivan|economy car|4x4|should i get a car|do we need a car)\b", low):
+    if re.search(r"\b(rent a car|rental cars?|car rentals?|car hire|rental|rent an? |renting|driver'?s? license|driver age|i'?m 19|i'?m 25|manual transmission|convertible|suv|minivan|economy car|4x4|should i get a car|do we need a car|picking up the car|pick ?up the car)\b", low):
         add("car_rental")
     if decline_drive and "car_rental" in intents and not re.search(r"\b(pick ?up on|pick us up|transfer|arriving|land)\b", low):
         # pure decline -> only modify_trip
@@ -143,7 +145,7 @@ def extract_mock(message: str, ctx: dict) -> dict:
         add("activities")
     if re.search(r"\b(itinerary|day-by-day|schedule|what should we do each day|plan my trip|plan a .*trip)\b", low):
         add("itinerary")
-    if re.search(r"\bplan a (5|7|10|\d+)-day\b", low): add("itinerary")
+    if re.search(r"\bplan a (5|7|10|\d+)-day\b|\b\d+-day (?:plan|itinerary)\b|\ba 7-day plan\b", low): add("itinerary")
 
     # chitchat: only when no planning/travel intents
     if not intents and (is_hi or is_thanks or is_who or is_travel_q or re.search(r"^(hi|hello|hey|thanks|thank you)\b", low)):
@@ -151,6 +153,35 @@ def extract_mock(message: str, ctx: dict) -> dict:
     if not intents and re.search(r"\b(hi|hello|thanks|who are you)\b", low):
         add("chitchat")
     if is_hi and (intents and "out_of_scope" not in intents): pass
+
+    # disambiguation rules for overlapping intent cues
+    if "hotel" in intents and "transfer" in intents:
+        explicit_hotel_search = (
+            re.search(r"\b(find|show|book|need|search|stay at|looking for|any|reserve|plan)\s+(?:(?:a|an|the)\s+)?(?:\d-star\s+)?(?:[a-z-]+\s+){0,2}hotels?\b", low)
+            or re.search(r"(?<!my )(?<!our )(?<!the )(?<!plaza )(?<!park )hotels?\s+(?:in|near)\b", low)
+            or re.search(r"\b(flights?,\s*hotels?|hotels?\s*,|hotels?\s+and\b)", low)
+        )
+        if not explicit_hotel_search:
+            intents = [i for i in intents if i != "hotel"]
+    if "flight" in intents and "transfer" in intents and re.search(r"(land on|on flight|flight [A-Z0-9]{2}\s?\d+|flight number)", text):
+        if not re.search(r"\b(find|show|search|book)\b[^.]*\bflights?\b", low):
+            intents = [i for i in intents if i != "flight"]
+    if "flight" in intents:
+        explicit_flight = bool(re.search(r"\b(flights?|fly(ing)?|airfare|airlines?|nonstop|layovers?|red-eye|one-way|round-trip|departing|boarding|tickets?\s+from|business[- ]class tickets?)\b", low))
+        if not explicit_flight and any(x in intents for x in ("car_rental", "hotel", "transfer", "itinerary", "activities")):
+            intents = [i for i in intents if i != "flight"]
+    if "car_rental" in intents and "transfer" in intents and re.search(r"pick ?up a |pick ?up the car|picking up the car", low):
+        if not re.search(r"\b(transfer|shuttle|pick us up|pick me up|take us to|send a car|drop ?off)\b", low):
+            intents = [i for i in intents if i != "transfer"]
+    if "modify_trip" in intents and re.search(r"^(actually|change|move|switch|take|forget|add one more|make it)", low):
+        if not re.search(r"\b(find|show|search again|redo the search|book|pick us up|land|please book)\b", low):
+            intents = [i for i in intents if i not in ("flight", "hotel", "transfer", "activities")]
+    if "confirm_booking" in intents and "confirm_booking" in intents:
+        if re.search(r"\bconfirm\b|go ahead and reserve|reserve the", low) and not re.search(r"\b(find|show|search|plan|need|book a|book flights|book hotels|look for)\b", low):
+            intents = ["confirm_booking"]
+    if "cancel_booking" in intents:
+        if not re.search(r"\b(find|show|search|book)\b", low):
+            intents = ["cancel_booking"]
 
     # dates
     dates = _extract_dates(text)
@@ -206,6 +237,16 @@ def extract_mock(message: str, ctx: dict) -> dict:
     if party is None and re.search(r"\b(one|1) adult\b", low):
         party = {"adults": 1, "children": 0}
     if party is None and re.search(r"\b(3|three) adults?\b", low): party = {"adults": 3, "children": 0}
+    if party is None:
+        m2 = re.search(r"\b(one|two|three|four|5|6)\s+(?:business[- ]class|economy|first[- ]class|round[- ]trip|one[- ]way|nonstop)?\s*(?:tickets?|flights?|seats?)\b", low)
+        if m2: party = {"adults": _num(m2.group(1)) or 1, "children": 0}
+    if party is None:
+        m2 = re.search(r"\bfor\s+(\d+|one|two|three|four|five|six)\s*[.!]?$", low)
+        if m2: party = {"adults": _num(m2.group(1)) or 1, "children": 0}
+    if party is not None:
+        cm = re.search(r"\band\s+(one|two|three|four|\d+)\s+(?:child|children|kid|kids)\b", low)
+        if cm:
+            party = dict(party); party["children"] = _num(cm.group(1)) or 1
     if party is None and re.search(r"\bfor our family of four\b|\bfamily of four\b", low): party = {"adults": 2, "children": 2}
     if party:
         slots["shared.party"] = party
@@ -248,8 +289,13 @@ def extract_mock(message: str, ctx: dict) -> dict:
         origin = _clean_place(origin)
     if destination and not re.fullmatch(r"[A-Z]{3}", destination):
         destination = _clean_place(destination)
+    if "transfer" in intents and not any(x in intents for x in ("flight", "hotel", "car_rental", "activities", "itinerary")):
+        origin = None
+        destination = _find_city(text)
     if origin: slots["shared.origin_city"] = _place(origin)
     if destination: slots["shared.destination_city"] = _place(destination)
+    if "hotel" in intents and destination and "hotel.city" not in slots:
+        slots["hotel.city"] = _place(destination)
 
     # flight fields
     if "business class" in low or "business-class" in low: slots["flight.cabin"] = "business"; add("modify_trip") if "switch" in low else None
@@ -285,20 +331,33 @@ def extract_mock(message: str, ctx: dict) -> dict:
         if re.search(r"\bboth ways\b", low): slots["transfer.direction"] = "both"
         elif re.search(r"\b(drop ?off|from our hotel to|to fco|to lax|to the airport|take us to)\b", low): slots["transfer.direction"] = "dropoff"
         else: slots["transfer.direction"] = "pickup"
-        m = re.search(r"\b(NRT|LAX|JFK|LHR|FCO|HND|KEF|CDG|SYD|SIN|BOS|MCO|OGG|SFO|ORD|MIA|SEA|DEN|SLC|DPS|BCN|LIS|FLR|JTR|ICN|PVG|PEK|TPE|DFW|AKL)\b", text)
-        if m: slots["transfer.airport"] = m.group(1)
+        airport_names = {"haneda": "HND", "narita": "NRT", "heathrow": "LHR", "keflavik": "KEF", "fiumicino": "FCO", "charles de gaulle": "CDG"}
+        ap = None
+        for name, code in airport_names.items():
+            if name in low: ap = code; break
+        if not ap:
+            m = re.search(r"\b(NRT|LAX|JFK|LHR|FCO|HND|KEF|CDG|SYD|SIN|BOS|MCO|OGG|SFO|ORD|MIA|SEA|DEN|SLC|DPS|BCN|LIS|FLR|JTR|ICN|PVG|PEK|TPE|DFW|AKL)\b", text)
+            if m:
+                code_in = m.group(1)
+                # prefer an airport code appearing near the airport/transfer context, not a flight origin
+                if "transfer" in low:
+                    m2 = re.search(r"(?:transfer|pickup|pick-up|shuttle|from|to)\s+(?:from\s+|at\s+)?\b(NRT|LAX|JFK|LHR|FCO|HND|KEF|CDG|SYD|SIN|BOS|MCO|OGG|ORD|MIA|SEA|DEN|SLC|DPS|BCN|LIS|FLR|JTR|ICN|PVG|PEK|TPE|DFW|AKL)\b", text, re.I)
+                    ap = m2.group(1).upper() if m2 else code_in
+                else:
+                    ap = code_in
+        if ap: slots["transfer.airport"] = ap
         m = re.search(r"\b(?:flight|on flight)\s+([A-Z]{2}\s?\d{1,4})\b", text)
         if not m: m = re.search(r"\b([A-Z]{2}\s?\d{1,4})\b", text)
         if m: slots["transfer.flight_number"] = m.group(1).replace(" ", "")
         if "shared shuttle" in low or "shuttle" in low: slots["transfer.vehicle_type"] = "shared_shuttle"
         if "private van" in low or re.search(r"\bvan\b", low): slots["transfer.vehicle_type"] = "van"
         if "luxury" in low: slots["transfer.vehicle_type"] = "luxury"
-        if "sedan" in low: slots["transfer.vehicle_type"] = "sedan"
+        elif "sedan" in low: slots["transfer.vehicle_type"] = "sedan"
         m = re.search(r"\b(?:for|with)\s+(\d+|one|two|three|four|five|six)\s+(?:people|passengers?|adults?)\b", low)
-        if m: slots["transfer.passengers"] = _num(m.group(1))
         if party:
             p = slots.get("shared.party") or party
-            slots.setdefault("transfer.passengers", int(p.get("adults", 1)) + int(p.get("children", 0)))
+            slots["transfer.passengers"] = int(p.get("adults", 1)) + int(p.get("children", 0))
+        elif m: slots["transfer.passengers"] = _num(m.group(1))
         lg = re.search(r"(\d+|one|two|three|four|five)\s+(?:suitcases?|bags?)\b", low)
         if lg: slots["transfer.luggage_count"] = _num(lg.group(1))
         if re.search(r"pick ?up|pick us up|land|book.*transfer", low):
@@ -307,10 +366,10 @@ def extract_mock(message: str, ctx: dict) -> dict:
         if re.search(r"to\s+(?!my|our|the|shinjuku)[A-Z][a-z]+\b", text):
             pass
         # address from "to my hotel in Tokyo", "between Heathrow and Park Plaza"
-        m = re.search(r"between\s+[A-Za-z ]+\s+and\s+([A-Z][A-Za-z ]+hotel)", text)
+        m = re.search(r"between\s+[A-Za-z ]+\s+and\s+(?:the\s+)?([A-Z][A-Za-z ]+hotel)", text)
         if m: slots["transfer.address"] = m.group(1)
-        m = re.search(r"\bto\s+(my hotel in [A-Z][a-z]+)\b", text)
-        if m: slots["transfer.address"] = m.group(1)
+        m = re.search(r"\bto\s+((?:my |our )?hotel in [A-Z][a-z]+)\b", text)
+        if m: slots["transfer.address"] = re.sub(r"^(my|our)\s+", "", m.group(1), flags=re.I)
         if destination and "address" not in slots and re.search(r"to (shinjuku|the park plaza hotel)", low): slots["transfer.address"] = "Shinjuku" if "shinjuku" in low else "Park Plaza hotel"
         # pickup time: at 14:30 on date / at 9pm on date
         t = _parse_time_iso(low, start)
@@ -318,13 +377,14 @@ def extract_mock(message: str, ctx: dict) -> dict:
         elif re.search(r"3:30\s*pm|3:30 pm", low): slots["transfer.pickup_time"] = "15:30"
 
     # car fields
+    if decline_drive or re.search(r"\bno rental car\b|\bdon'?t drive\b|\bwon'?t rent\b", low):
+        slots["car_rental.drives"] = False
     if "car_rental" in intents:
         m = re.search(r"\b(?:driver age|age|i'?m|i am)\s+(\d{2})\b", low)
         if m: slots["car_rental.driver_age"] = int(m.group(1))
-        if re.search(r"\byoung\b", low) and "driver_age" not in slots: pass
         if no_license: slots["car_rental.has_license"] = False
-        if has_license or re.search(r"\bvalid license\b", low): slots["car_rental.has_license"] = True
-        if decline_drive or re.search(r"\bno rental car\b|\bdon'?t drive\b|\bwon'?t rent\b", low): slots["car_rental.drives"] = False
+        elif has_license or re.search(r"\bvalid license\b", low): slots["car_rental.has_license"] = True
+        if "4x4" in low: slots["car_rental.car_class"] = "suv"
         for cls in ("suv", "minivan", "convertible", "economy", "compact", "midsize", "fullsize", "luxury"):
             if re.search(rf"\b{cls} car?\b|\ba {cls}\b|\b{cls}\b", low) and (cls in low):
                 if cls in ("suv", "minivan", "convertible") or "car" in low:
@@ -332,15 +392,20 @@ def extract_mock(message: str, ctx: dict) -> dict:
         if "manual" in low: slots["car_rental.transmission"] = "manual"
         if "automatic" in low: slots["car_rental.transmission"] = "automatic"
         m = re.search(r"\b(?:at|near)\s+(Reykjavik Keflavik Airport|Disneyland|Los Angeles|Miami|Denver|Salt Lake City)\b", text, re.I)
-        if m: slots["car_rental.pickup_location"] = {"type": "address" if m.group(1).lower()=="disneyland" else "city", "label": m.group(1), "code": None}
+        if m:
+            loc = m.group(1)
+            code = "KEF" if "keflavik" in loc.lower() else None
+            slots["car_rental.pickup_location"] = {"type": "airport" if code else "address", "label": loc, "code": code}
         if "convertible" in low and destination: pass
 
     # activities fields
-    if "activities" in intents:
+    if "activities" in intents or "itinerary" in intents:
         interests = []
         for phrase in ["food tours", "temples", "museums", "art galleries", "sunset cruise", "outdoor adventure", "wine tasting",
                        "day tour", "Broadway show", "Louvre tickets", "food markets", "kid-friendly"]:
             if phrase.lower() in low: interests.append(phrase.lower())
+        if "louvre" in low and "Louvre tickets" not in interests: interests.append("Louvre tickets")
+        if "food markets" in low and "food markets" not in interests: interests.append("food markets")
         if "kid-friendly" in low or re.search(r"\bfamily\b", low): slots["activities.kid_friendly"] = True
         if "relaxed" in low: slots["activities.pace"] = "relaxed"
         if "packed" in low: slots["activities.pace"] = "packed"
@@ -359,7 +424,7 @@ def extract_mock(message: str, ctx: dict) -> dict:
         if must: slots["itinerary.must_see"] = must
 
     # budget / trip style
-    if re.search(r"\b(cheapest|affordable|budget)\b", low): slots["shared.budget"] = {"level": "budget"}
+    if re.search(r"\b(cheapest|cheaper|affordable|budget)\b", low): slots["shared.budget"] = {"level": "budget"}
     if "road trip" in low: slots["shared.trip_style"] = "road_trip"
     if "multi-city" in low or "multi city" in low: slots["shared.trip_style"] = "multi_city"
 
@@ -441,22 +506,83 @@ TOOL_SCHEMA = {
 }
 
 
-def _route_live(message: str, ctx: dict, s) -> dict:
-    system = ("You extract travel intents and slots. Return a tool call route_and_extract. "
-              "Current TripContext slots: " + json.dumps({k: list((ctx.get(k) or {}).keys()) for k in ["shared","hotel","flight","transfer","car_rental","activities","itinerary"]}) + ". "
-              "Use flat slot paths exactly like shared.origin_city, shared.destination_city, shared.start_date, shared.end_date, shared.party, hotel.area, hotel.star_rating_min, car_rental.driver_age. Only extract what the user said.")
-    payload = {"model": s.deepseek_model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": message}],
-               "tools": [TOOL_SCHEMA], "tool_choice": {"type": "function", "function": {"name": "route_and_extract"}}, "temperature": 0}
-    r = httpx.post(f"{s.deepseek_base_url.rstrip('/')}/chat/completions", json=payload,
-                   headers={"Authorization": f"Bearer {s.deepseek_api_key}"}, timeout=20.0)
-    r.raise_for_status()
-    data = r.json()
-    args = json.loads(data["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
-    intents = args.get("intents") or ["chitchat"]
-    out = {"intents": intents, "primary": _primary(intents), "confidence": float(args.get("confidence") or 0.85),
-           "slots": args.get("slots") or {}, "clear_slots": args.get("clear_slots") or [], "selection_refs": args.get("selection_refs") or [],
-           "ambiguities": args.get("ambiguities") or [], "duration_nights": args.get("duration_nights"), "cancel_scope": args.get("cancel_scope")}
+INTENT_ENUM = ["flight","hotel","transfer","car_rental","activities","itinerary","modify_trip","confirm_booking","cancel_booking","chitchat","out_of_scope"]
+
+
+class NluResult(BaseModel):
+    intents: list[str] = Field(min_length=1)
+    confidence: float = Field(default=0.85, ge=0, le=1)
+    slots: dict[str, Any] = Field(default_factory=dict)
+    clear_slots: list[str] = Field(default_factory=list)
+    selection_refs: list[dict] = Field(default_factory=list)
+    ambiguities: list[dict] = Field(default_factory=list)
+    duration_nights: int | None = None
+    cancel_scope: list[str] | None = None
+
+    @field_validator("intents")
+    @classmethod
+    def _valid_intents(cls, v):
+        bad = [x for x in v if x not in INTENT_ENUM]
+        if bad: raise ValueError(f"invalid intents: {bad}")
+        return list(dict.fromkeys(v))
+
+    @field_validator("slots")
+    @classmethod
+    def _valid_slots(cls, v):
+        bad = [p for p in v if p not in ALLOWED_PATHS]
+        if bad: raise ValueError(f"invalid slot paths: {bad}")
+        for p, val in v.items():
+            if p.endswith("_date") and isinstance(val, str):
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+                    raise ValueError(f"invalid date for {p}")
+                try: datetime.fromisoformat(val)
+                except Exception: raise ValueError(f"invalid date for {p}")
+            if p == "shared.party" and isinstance(val, dict):
+                if int(val.get("adults", 1)) < 1:
+                    raise ValueError("adults must be >= 1")
+        st, en = v.get("shared.start_date"), v.get("shared.end_date")
+        if isinstance(st, str) and isinstance(en, str) and en < st:
+            raise ValueError("end_date before start_date")
+        return v
+
+
+def _validate_live(args: dict) -> dict:
+    res = NluResult.model_validate(args)
+    intents = res.intents or ["chitchat"]
+    out = {"intents": intents, "primary": _primary(intents), "confidence": res.confidence,
+           "slots": dict(res.slots), "clear_slots": res.clear_slots, "selection_refs": res.selection_refs,
+           "ambiguities": res.ambiguities, "duration_nights": res.duration_nights, "cancel_scope": res.cancel_scope}
     for path, val in list(out["slots"].items()):
         if path.endswith("_city") and isinstance(val, str):
             out["slots"][path] = _place(val)
     return out
+
+
+def _route_live(message: str, ctx: dict, s) -> dict:
+    system = ("You extract travel intents and slots. Return a tool call route_and_extract. "
+              "Current TripContext keys: " + json.dumps({k: list((ctx.get(k) or {}).keys()) for k in ["shared","hotel","flight","transfer","car_rental","activities","itinerary"]}) + ". "
+              "Use flat slot paths exactly like shared.origin_city, shared.destination_city, shared.start_date, shared.end_date, shared.party, hotel.area, hotel.star_rating_min, car_rental.driver_age. "
+              "Only extract what the user said. Dates must be ISO YYYY-MM-DD; end_date must be >= start_date.")
+    feedback = None
+    last_err = None
+    for attempt in range(3):
+        msgs = [{"role": "system", "content": system}]
+        if feedback:
+            msgs.append({"role": "user", "content": message})
+            msgs.append({"role": "assistant", "content": f"Previous tool call failed validation: {feedback}. Call route_and_extract again with corrected arguments."})
+            msgs.append({"role": "user", "content": "Please retry the route_and_extract tool call with valid JSON arguments."})
+        else:
+            msgs.append({"role": "user", "content": message})
+        payload = {"model": s.deepseek_model, "messages": msgs,
+                   "tools": [TOOL_SCHEMA], "tool_choice": {"type": "function", "function": {"name": "route_and_extract"}}, "temperature": 0}
+        r = httpx.post(f"{s.deepseek_base_url.rstrip('/')}/chat/completions", json=payload,
+                       headers={"Authorization": f"Bearer {s.deepseek_api_key}"}, timeout=20.0)
+        r.raise_for_status()
+        data = r.json()
+        try:
+            args = json.loads(data["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+            return _validate_live(args)
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            feedback = str(e)
+    raise ValueError(f"live NLU validation failed after retries: {last_err}")

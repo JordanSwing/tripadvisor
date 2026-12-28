@@ -194,5 +194,5 @@ export default function CardRenderer({ card, stale, busy, onSelect, onAction }: 
       <div className="mt-2 text-[10px] text-amber-700">{card.disclaimer || "Demo only. No real booking or charge is made."}</div>
     </div>;
   }
-  return <div className={wrap}><div className="text-xs text-slate-500">Unsupported card: {card.type}</div></div>;
+  return <div className={wrap}><div className="text-xs text-slate-500">Unsupported card: {(card as { type: string }).type}</div></div>;
 }

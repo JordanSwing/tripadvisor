@@ -95,20 +95,23 @@ async def chat_stream(request: Request):
     action = body.get("action")
     if not message and not action:
         return err(422, "validation_error", "message or action is required")
-    turn_id = "t_pending"
-    result = None
-    try:
-        result = chat_turn(session_id, message, action)
-        turn_id = result["turn_id"]
-    except KeyError:
-        return err(404, "session_not_found", "Session not found")
-    except Exception as e:  # noqa: BLE001
-        result = {"events": [
-            {"v": 1, "turn_id": turn_id, "seq": 0, "type": "error", "code": "internal", "message": "Something went wrong.", "retryable": True},
-            {"v": 1, "turn_id": turn_id, "seq": 1, "type": "done", "context_revision": 0, "finish_reason": "error"}],
-            "context_revision": 0}
-
     async def gen():
+        result = None
+        task = asyncio.create_task(asyncio.to_thread(chat_turn, session_id, message, action))
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=2.0)
+                if done:
+                    break
+                yield ": ping\n\n"
+            result = task.result()
+        except Exception:  # noqa: BLE001
+            tid = "t_pending"
+            result = {"events": [
+                {"v": 1, "turn_id": tid, "seq": 0, "type": "error", "code": "internal", "message": "Something went wrong.", "retryable": True},
+                {"v": 1, "turn_id": tid, "seq": 1, "type": "done", "context_revision": 0, "finish_reason": "error"}],
+                "context_revision": 0}
+        turn_id = result.get("turn_id", "t_pending")
         for ev in result["events"]:
             seq = ev.get("seq", 0)
             payload = json.dumps(ev, ensure_ascii=False)

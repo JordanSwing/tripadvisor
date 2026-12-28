@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     expedia_mcp_base_url: str = "http://localhost:9900"
     expedia_fallback_to_mock: bool = True
     database_url: str = "sqlite:///./data/concierge.db"
-    cors_origins: str = "http://localhost:3000"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     log_level: str = "INFO"
     app_version: str = "0.1.0"
 

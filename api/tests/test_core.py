@@ -168,6 +168,72 @@ def test_context_patch_revision_conflict_and_confirm():
     assert r.status_code == 422
 
 
+
+def test_booking_idempotency_returns_same_booking():
+    sid = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    ev = turn(sid, "Flights from SFO to Tokyo on 2025-06-15, returning 2025-06-20, for two adults.")
+    oid = cards(ev, "flight_card")[0]["options"][0]["option_id"]
+    ctx = store.get_context(sid)
+    client.post(f"/api/v1/sessions/{sid}/selections", json={"base_revision": ctx["revision"], "category": "flight", "option_id": oid})
+    ev = turn(sid, "Book it")
+    qid = cards(ev, "booking_card")[0]["quote_id"]
+    body = {"v": 1, "quote_id": qid, "traveler": {"first_name": "Alex"}, "payment": {"method": "mock_card", "card_last4": "4242"}, "idempotency_key": "same-key-1"}
+    r1 = client.post(f"/api/v1/sessions/{sid}/bookings", json=body)
+    r2 = client.post(f"/api/v1/sessions/{sid}/bookings", json=body)
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.json()["booking_id"] == r2.json()["booking_id"]
+    assert len(store.get_context(sid)["bookings"]) == 1
+
+
+def test_cors_allows_localhost_and_loopback_frontend():
+    for origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+        r = client.options("/api/v1/health", headers={"Origin": origin, "Access-Control-Request-Method": "GET"})
+        assert r.headers.get("access-control-allow-origin") == origin, (origin, dict(r.headers))
+
+
+def test_trip_context_validates_against_schema_after_flow():
+    import json as _json, jsonschema
+    from pathlib import Path
+    schema = _json.load(open(Path(__file__).resolve().parents[2] / "docs" / "trip-context.schema.json"))
+    sid = client.post("/api/v1/sessions", json={}).json()["session_id"]
+    ev = turn(sid, "Find flights from SFO to Tokyo June 15-20 2025 and a 4-star hotel in Shinjuku for 2 adults.")
+    f_oid = cards(ev, "flight_card")[0]["options"][0]["option_id"]
+    h_oid = cards(ev, "hotel_card")[0]["options"][0]["option_id"]
+    ctx = store.get_context(sid)
+    client.post(f"/api/v1/sessions/{sid}/selections", json={"base_revision": ctx["revision"], "category": "flight", "option_id": f_oid})
+    ctx = store.get_context(sid)
+    client.post(f"/api/v1/sessions/{sid}/selections", json={"base_revision": ctx["revision"], "category": "hotel", "option_id": h_oid})
+    jsonschema.validate(store.get_context(sid), schema)
+    ev = turn(sid, "Book it")
+    qid = cards(ev, "booking_card")[0]["quote_id"]
+    client.post(f"/api/v1/sessions/{sid}/bookings", json={"quote_id": qid, "payment": {"method": "mock_card", "card_last4": "4242"}})
+    jsonschema.validate(store.get_context(sid), schema)
+
+
+def test_live_nlu_validation_retries_with_feedback(monkeypatch):
+    from app import nlu
+    from app.config import get_settings
+    calls = []
+    class FakeResp:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): pass
+        def json(self): return self.payload
+    valid = {"intents": ["flight"], "confidence": 0.9, "slots": {"shared.origin_city": "SFO", "shared.destination_city": "Tokyo", "shared.start_date": "2025-06-15", "shared.end_date": "2025-06-20"}}
+    bad = {"intents": ["flight", "bogus"], "slots": {"shared.bad_path": 1}}
+    def fake_post(url, json, headers, timeout):
+        calls.append(json)
+        args = bad if len(calls) == 1 else valid
+        return FakeResp({"choices": [{"message": {"tool_calls": [{"function": {"arguments": _dumps(args)}}]}}]})
+    from json import dumps as _dumps
+    monkeypatch.setattr(nlu.httpx, "post", fake_post)
+    s = get_settings()
+    s.llm_mode, s.deepseek_api_key = "live", "test-key"
+    monkeypatch.setattr(nlu, "get_settings", lambda: s)
+    out = nlu.route_and_extract("Flights from SFO to Tokyo on 2025-06-15 returning 2025-06-20", {})
+    assert out["intents"] == ["flight"] and len(calls) == 2
+    assert "failed validation" in str(calls[1]["messages"])
+
+
 def test_nlu_extracts_key_intents():
     assert set(extract_mock("Find flights from SFO to Tokyo June 15-20 2025 and a 4-star hotel in Shinjuku for 2 adults.", {})["intents"]) == {"flight", "hotel"}
     assert extract_mock("Book it.", {})["intents"] == ["confirm_booking"]

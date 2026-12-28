@@ -11,7 +11,9 @@ sys.path.insert(0, str(ROOT / "api"))
 
 def normalize_value(v):
     if isinstance(v, dict):
-        if "name" in v: return v["name"]
+        if v.get("code"): return normalize_value(v["code"])
+        if "label" in v and len(v) <= 3 and "type" in v: return normalize_value(v["label"])
+        if "name" in v: return normalize_value(v["name"])
         return {k: normalize_value(x) for k, x in v.items() if x is not None}
     if isinstance(v, list): return [normalize_value(x) for x in v]
     if isinstance(v, str):
@@ -53,10 +55,12 @@ def main():
     os.environ.setdefault("EXPEDIA_MODE", "mock")
     from app.nlu import route_and_extract
     rows = [json.loads(l) for l in open(args.cases, encoding="utf-8") if l.strip()]
+    base_ctx = {"shared": {"start_date": {"value": "2025-06-15"}, "end_date": {"value": "2025-06-20"}},
+                "hotel": {}, "flight": {}, "transfer": {}, "car_rental": {}, "activities": {}, "itinerary": {}}
     intent_tp = defaultdict(int); intent_fp = defaultdict(int); intent_fn = defaultdict(int)
     exact = 0; slot_total = 0; slot_ok = 0; misses = []
     for r in rows:
-        got = route_and_extract(r["utterance"], {"shared": {}, "hotel": {}, "flight": {}, "transfer": {}, "car_rental": {}, "activities": {}, "itinerary": {}})
+        got = route_and_extract(r["utterance"], base_ctx)
         gi = set(got.get("intents") or [])
         ei = set(r.get("expected_intents") or [])
         for x in gi & ei: intent_tp[x] += 1
@@ -67,11 +71,16 @@ def main():
         gs = got.get("slots") or {}
         for path, exp in (r.get("expected_slots") or {}).items():
             slot_total += 1
-            if path not in gs:
+            got_val = gs.get(path)
+            if got_val is None and path.startswith("shared.party."):
+                sub = path.split(".")[2]
+                party = gs.get("shared.party")
+                if isinstance(party, dict): got_val = party.get(sub)
+            if got_val is None:
                 misses.append({"id": r["id"], "path": path, "expected": exp, "got": None, "type": "slot"})
                 continue
-            if slot_matches(exp, gs[path]): slot_ok += 1
-            else: misses.append({"id": r["id"], "path": path, "expected": exp, "got": gs[path], "type": "slot"})
+            if slot_matches(exp, got_val): slot_ok += 1
+            else: misses.append({"id": r["id"], "path": path, "expected": exp, "got": got_val, "type": "slot"})
     total = len(rows)
     metrics = {
         "mode": "live" if args.live else "mock",

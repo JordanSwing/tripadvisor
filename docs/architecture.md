@@ -214,7 +214,7 @@ tripadvisor/
 | `EXPEDIA_MCP_BASE_URL` | `http://localhost:9900` | only if live | Base URL of the Expedia MCP server (streamable-http/REST) |
 | `EXPEDIA_FALLBACK_TO_MOCK` | `true` | no | Fall back on live errors |
 | `DATABASE_URL` | `sqlite:///./data/concierge.db` | no | SQLModel URL |
-| `CORS_ORIGINS` | `http://localhost:3000` | no | Comma-separated |
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | no | Comma-separated allowed web origins |
 | `LOG_LEVEL` | `INFO` | no | |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | web | Backend URL for the browser |
 
