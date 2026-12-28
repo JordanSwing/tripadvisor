@@ -61,8 +61,8 @@ def empty_context(session_id: str, user_id: str | None = None, tz: str | None = 
         "results": {c: {"status": "none", "result_id": None, "card_id": None, "input_hash": None,
                         "source": None, "valid_from_revision": None, "stale_reason": None, "fetched_at": None}
                     for c in CATEGORIES},
-        "selections": {c: ([] if c in ("transfer", "activities") else None) for c in CATEGORIES},
-        "ground_plan": {"mode": "undecided", "mode_provenance": None, "car_trigger": "none",
+        "selections": {c: ([] if c in ("transfer", "activities") else None) for c in ["flight", "hotel", "transfer", "car_rental", "activities"]},
+        "ground_plan": {"mode": "undecided", "car_trigger": "none",
                         "suppression_reason": None, "choice_presented_at_revision": None},
         "bookings": [],
         "pending": {"clarification": None, "refresh_offer": None, "booking_quote_id": None},

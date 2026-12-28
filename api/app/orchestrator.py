@@ -81,6 +81,10 @@ def _apply_nlu_slots(ctx: dict, nlu: dict, turn_no: int, turn: Turn):
     for path, raw in (nlu.get("slots") or {}).items():
         if path not in ALLOWED_PATHS: continue
         val = _normalize_slot_value(path, raw)
+        if path == "transfer.pickup_time" and isinstance(val, str) and "T" not in val and ":" in val:
+            old_slot = get_slot(ctx, path)
+            base_date = (old_slot or {}).get("value", "")[:10] if old_slot and isinstance(old_slot.get("value"), str) and "T" in old_slot.get("value", "") else slot_value(ctx, "shared.start_date")
+            val = f"{base_date}T{val}:00+00:00" if base_date else val
         old = get_slot(ctx, path)
         if old and old.get("value") == val and old.get("provenance") == "user_stated":
             continue
@@ -129,7 +133,6 @@ def select_option(ctx: dict, session_id: str, category: str, option_id: str) -> 
         existing = [s for s in (ctx["selections"].get("transfer") or []) if s]
         direction = opt.get("direction", "pickup")
         existing = [s for s in existing if (s.get("direction") != direction)]
-        sel["direction"] = direction
         ctx["selections"]["transfer"] = existing + [sel]
     elif category == "activities":
         existing = [s for s in (ctx["selections"].get("activities") or []) if s]
