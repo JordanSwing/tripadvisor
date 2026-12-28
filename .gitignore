@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.local
+web/.env.local
+web/.env
+# python
+api/.venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+api/data/
+# node / next
+node_modules/
+web/node_modules/
+web/.next/
+web/out/
+*.tsbuildinfo
+# misc
+.DS_Store
+evals/reports/
