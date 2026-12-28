@@ -66,11 +66,21 @@ def _normalize_slot_value(path: str, value: Any) -> Any:
             return place(value["name"], value.get("iata_city") or city_info(value["name"])[1])
     if isinstance(value, str) and path.endswith("_date") and len(value) > 10:
         return value[:10]
-    if path == "shared.party" and isinstance(value, dict):
-        out = {"adults": int(value.get("adults", 1)), "children": int(value.get("children", 0))}
-        if value.get("child_ages") is not None: out["child_ages"] = value["child_ages"]
-        if value.get("luggage_count") is not None: out["luggage_count"] = int(value["luggage_count"])
-        return out
+    if path == "shared.party":
+        if isinstance(value, str):
+            import re as _re
+            a = _re.search(r"(\d+)\s*adult", value, _re.I)
+            c = _re.search(r"(\d+)\s*(?:child|children|kid|kids)", value, _re.I)
+            l = _re.search(r"(\d+)\s*(?:suitcase|bag)", value, _re.I)
+            out = {"adults": int(a.group(1)) if a else 1, "children": int(c.group(1)) if c else 0}
+            if l: out["luggage_count"] = int(l.group(1))
+            return out
+        if isinstance(value, dict):
+            out = {"adults": int(value.get("adults", 1)), "children": int(value.get("children", 0))}
+            if value.get("child_ages") is not None: out["child_ages"] = value["child_ages"]
+            if value.get("luggage_count") is not None: out["luggage_count"] = int(value["luggage_count"])
+            return out
+        return {"adults": 1, "children": 0}
     if path in ("hotel.star_rating_min", "hotel.room_count", "car_rental.driver_age", "transfer.passengers", "transfer.luggage_count"):
         try: return int(value)
         except Exception: return value
