@@ -1,0 +1,82 @@
+[
+  {
+    "name": "CORS loopback origin + session creation",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "390px no overflow",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow1 flight search + select + TripPanel",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow2 hotel follow-up + inferred chips",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow3 modify date + invalidation + refresh",
+    "ok": true,
+    "note": "stale badges seen=2"
+  },
+  {
+    "name": "Flow4 Iceland proactive car + itinerary",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow5 Tokyo transit-rich suppression",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow6 Orlando ground choice",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow7 transfer booking quote + confirm",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow7b cancel booking",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow10 clarification + pending resume",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow13 out-of-scope decline",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Flow14 error banner + retry",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "Page JS runtime errors",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "320px layout no horizontal overflow (chat+sheet)",
+    "ok": true,
+    "note": "scrollWidth=320/320"
+  },
+  {
+    "name": "localhost:3000 origin session creation",
+    "ok": true,
+    "note": ""
+  }
+]

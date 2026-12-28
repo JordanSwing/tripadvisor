@@ -19,3 +19,5 @@ web/out/
 # misc
 .DS_Store
 evals/reports/
+
+web/AGENTS.md
