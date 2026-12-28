@@ -1,0 +1,350 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/schemas/trip-context.v1.json",
+  "title": "TripContext",
+  "description": "Structured trip state (memory layer L2) shared by the orchestrator and all sub-agents. Every slot value is wrapped with provenance metadata. Version 1.",
+  "type": "object",
+  "required": ["v", "session_id", "revision", "created_at", "updated_at", "shared", "flight", "hotel", "transfer", "car_rental", "activities", "itinerary", "results", "selections", "ground_plan", "bookings", "pending"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "session_id": { "type": "string", "minLength": 1 },
+    "user_id": { "type": ["string", "null"] },
+    "revision": { "type": "integer", "minimum": 0, "description": "Monotonic counter, incremented on every applied change. Used for optimistic concurrency and card staleness." },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "client_timezone": { "type": ["string", "null"], "description": "IANA timezone used to resolve relative dates." },
+
+    "shared": {
+      "type": "object",
+      "description": "Slots shared across all categories.",
+      "additionalProperties": false,
+      "properties": {
+        "origin_city": { "$ref": "#/$defs/slotPlace" },
+        "destination_city": { "$ref": "#/$defs/slotPlace" },
+        "extra_destinations": { "$ref": "#/$defs/slotPlaceList", "description": "Additional cities for multi-city / road trips, in visiting order." },
+        "start_date": { "$ref": "#/$defs/slotDate" },
+        "end_date": { "$ref": "#/$defs/slotDate" },
+        "flexible_dates": { "$ref": "#/$defs/slotBool" },
+        "party": { "$ref": "#/$defs/slotParty" },
+        "budget": { "$ref": "#/$defs/slotBudget" },
+        "trip_style": { "$ref": "#/$defs/slotTripStyle" }
+      }
+    },
+
+    "flight": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trip_type": { "$ref": "#/$defs/slotTripType" },
+        "cabin": { "$ref": "#/$defs/slotCabin" },
+        "nonstop_only": { "$ref": "#/$defs/slotBool" },
+        "preferred_airlines": { "$ref": "#/$defs/slotStringList" },
+        "departure_time_pref": { "$ref": "#/$defs/slotTimeOfDay" },
+        "origin_airport": { "$ref": "#/$defs/slotIata" },
+        "destination_airport": { "$ref": "#/$defs/slotIata" }
+      }
+    },
+
+    "hotel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "city": { "$ref": "#/$defs/slotPlace" },
+        "check_in": { "$ref": "#/$defs/slotDate" },
+        "check_out": { "$ref": "#/$defs/slotDate" },
+        "area": { "$ref": "#/$defs/slotString" },
+        "room_type": { "$ref": "#/$defs/slotRoomType" },
+        "room_count": { "$ref": "#/$defs/slotPositiveInt" },
+        "star_rating_min": { "$ref": "#/$defs/slotStars" },
+        "amenities": { "$ref": "#/$defs/slotStringList" }
+      }
+    },
+
+    "transfer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "direction": { "$ref": "#/$defs/slotTransferDirection" },
+        "flight_number": { "$ref": "#/$defs/slotFlightNumber" },
+        "airport": { "$ref": "#/$defs/slotIata" },
+        "address": { "$ref": "#/$defs/slotString", "description": "Hotel or other address at the non-airport end." },
+        "pickup_time": { "$ref": "#/$defs/slotDateTime" },
+        "vehicle_type": { "$ref": "#/$defs/slotVehicleType" },
+        "passengers": { "$ref": "#/$defs/slotPositiveInt" },
+        "luggage_count": { "$ref": "#/$defs/slotNonNegInt" }
+      }
+    },
+
+    "car_rental": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "drives": { "$ref": "#/$defs/slotBool", "description": "false if the user declines driving. Blocks all car suggestions." },
+        "has_license": { "$ref": "#/$defs/slotBool" },
+        "driver_age": { "$ref": "#/$defs/slotDriverAge" },
+        "car_class": { "$ref": "#/$defs/slotCarClass" },
+        "transmission": { "$ref": "#/$defs/slotTransmission" },
+        "pickup_location": { "$ref": "#/$defs/slotLocation" },
+        "pickup_datetime": { "$ref": "#/$defs/slotDateTime" },
+        "dropoff_location": { "$ref": "#/$defs/slotLocation" },
+        "dropoff_datetime": { "$ref": "#/$defs/slotDateTime" }
+      }
+    },
+
+    "activities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "interests": { "$ref": "#/$defs/slotStringList" },
+        "pace": { "$ref": "#/$defs/slotPace" },
+        "dates": { "$ref": "#/$defs/slotDateList" },
+        "kid_friendly": { "$ref": "#/$defs/slotBool" }
+      }
+    },
+
+    "itinerary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pace": { "$ref": "#/$defs/slotPace" },
+        "must_see": { "$ref": "#/$defs/slotStringList" },
+        "day_count": { "$ref": "#/$defs/slotPositiveInt" }
+      }
+    },
+
+    "results": {
+      "type": "object",
+      "description": "Status of the latest search per category. Raw options are stored in the search_results table; only references live here.",
+      "additionalProperties": false,
+      "properties": {
+        "flight": { "$ref": "#/$defs/resultState" },
+        "hotel": { "$ref": "#/$defs/resultState" },
+        "transfer": { "$ref": "#/$defs/resultState" },
+        "car_rental": { "$ref": "#/$defs/resultState" },
+        "activities": { "$ref": "#/$defs/resultState" },
+        "itinerary": { "$ref": "#/$defs/resultState" }
+      }
+    },
+
+    "selections": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flight": { "$ref": "#/$defs/selection" },
+        "hotel": { "$ref": "#/$defs/selection" },
+        "transfer": { "type": "array", "items": { "$ref": "#/$defs/selection" }, "maxItems": 2, "description": "Up to one pickup and one dropoff." },
+        "car_rental": { "$ref": "#/$defs/selection" },
+        "activities": { "type": "array", "items": { "$ref": "#/$defs/selection" } }
+      }
+    },
+
+    "ground_plan": {
+      "type": "object",
+      "description": "Outcome of the rental-car / transfer policy.",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["undecided", "transfer", "car_rental", "car_rental_next_day", "neither"] },
+        "mode_provenance": { "$ref": "#/$defs/provenance" },
+        "car_trigger": { "enum": ["none", "explicit", "proactive_destination", "proactive_multi_city", "offer_choice_family"] },
+        "suppression_reason": { "type": ["string", "null"], "enum": [null, "user_declined_driving", "no_license", "driver_under_21", "transit_rich_destination"] },
+        "choice_presented_at_revision": { "type": ["integer", "null"] }
+      }
+    },
+
+    "bookings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["booking_id", "status", "categories", "created_at"],
+        "properties": {
+          "booking_id": { "type": "string" },
+          "confirmation_code": { "type": "string" },
+          "status": { "enum": ["confirmed", "partially_cancelled", "cancelled", "failed"] },
+          "categories": { "type": "array", "items": { "$ref": "#/$defs/category" } },
+          "total": { "$ref": "#/$defs/money" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "warnings": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+
+    "pending": {
+      "type": "object",
+      "description": "Open questions the orchestrator is waiting on, so the next turn can be interpreted as an answer.",
+      "additionalProperties": false,
+      "properties": {
+        "clarification": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "intent": { "$ref": "#/$defs/intent" },
+            "missing": { "type": "array", "items": { "type": "string" } },
+            "options": { "type": "array", "items": { "type": "object" } },
+            "asked_at_turn": { "type": "integer" },
+            "attempts": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "refresh_offer": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "categories": { "type": "array", "items": { "$ref": "#/$defs/category" } },
+            "reason": { "type": "string" }
+          }
+        },
+        "booking_quote_id": { "type": ["string", "null"] }
+      }
+    }
+  },
+
+  "$defs": {
+    "provenance": { "enum": ["user_stated", "inferred", "default"] },
+    "category": { "enum": ["flight", "hotel", "transfer", "car_rental", "activities", "itinerary"] },
+    "intent": { "enum": ["flight", "hotel", "transfer", "car_rental", "activities", "itinerary", "modify_trip", "confirm_booking", "cancel_booking", "chitchat", "out_of_scope"] },
+
+    "slotMeta": {
+      "type": "object",
+      "required": ["value", "provenance", "confirmed", "updated_at"],
+      "properties": {
+        "value": true,
+        "provenance": { "$ref": "#/$defs/provenance" },
+        "source": { "type": "string", "description": "turn:<n> | ui | derivation | profile | system" },
+        "confirmed": { "type": "boolean", "description": "true for user_stated; inferred/default start false until confirmed in UI or chat." },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "derived_from": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Slot paths this value was derived from." }
+      }
+    },
+
+    "place": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "country_code": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+        "iata_city": { "type": ["string", "null"], "pattern": "^[A-Z]{3}$" },
+        "airports": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z]{3}$" } },
+        "region": { "type": ["string", "null"] }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["type", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["airport", "address", "city"] },
+        "code": { "type": ["string", "null"] },
+        "label": { "type": "string" }
+      }
+    },
+    "money": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "type": "number", "minimum": 0 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+
+    "slotString": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "string", "minLength": 1 } } },
+    "slotStringList": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "array", "items": { "type": "string" } } } },
+    "slotBool": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "boolean" } } },
+    "slotDate": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "string", "format": "date" } } },
+    "slotDateList": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "array", "items": { "type": "string", "format": "date" } } } },
+    "slotDateTime": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "string", "format": "date-time" } } },
+    "slotPositiveInt": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "integer", "minimum": 1 } } },
+    "slotNonNegInt": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "integer", "minimum": 0 } } },
+    "slotStars": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "integer", "minimum": 1, "maximum": 5 } } },
+    "slotDriverAge": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "integer", "minimum": 16, "maximum": 99 } }, "description": "Values below 21 are stored but block car rental." },
+    "slotIata": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "string", "pattern": "^[A-Z]{3}$" } } },
+    "slotFlightNumber": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "string", "pattern": "^[A-Z0-9]{2}[0-9]{1,4}$" } } },
+    "slotPlace": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "$ref": "#/$defs/place" } } },
+    "slotPlaceList": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "type": "array", "items": { "$ref": "#/$defs/place" } } } },
+    "slotLocation": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "$ref": "#/$defs/location" } } },
+    "slotParty": {
+      "allOf": [{ "$ref": "#/$defs/slotMeta" }],
+      "properties": {
+        "value": {
+          "type": "object",
+          "required": ["adults", "children"],
+          "additionalProperties": false,
+          "properties": {
+            "adults": { "type": "integer", "minimum": 1, "maximum": 9 },
+            "children": { "type": "integer", "minimum": 0, "maximum": 8 },
+            "child_ages": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 17 } },
+            "luggage_count": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      }
+    },
+    "slotBudget": {
+      "allOf": [{ "$ref": "#/$defs/slotMeta" }],
+      "properties": {
+        "value": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": { "enum": ["budget", "mid", "luxury", null] },
+            "max_total": { "oneOf": [{ "$ref": "#/$defs/money" }, { "type": "null" }] },
+            "scope": { "enum": ["total_trip", "per_person", "per_night", null] },
+            "applies_to": { "type": "array", "items": { "$ref": "#/$defs/category" } }
+          }
+        }
+      }
+    },
+    "slotTripStyle": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["city", "road_trip", "multi_city", "beach", "nature", "business", "family"] } } },
+    "slotTripType": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["round_trip", "one_way", "multi_city"] } } },
+    "slotCabin": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["economy", "premium_economy", "business", "first"] } } },
+    "slotTimeOfDay": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["morning", "afternoon", "evening", "red_eye", "any"] } } },
+    "slotRoomType": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["any", "single", "double", "twin", "family", "suite"] } } },
+    "slotTransferDirection": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["pickup", "dropoff", "both"] } }, "description": "pickup = airport to address (arrival); dropoff = address to airport (departure)." },
+    "slotVehicleType": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["sedan", "suv", "van", "minibus", "luxury", "shared_shuttle"] } } },
+    "slotCarClass": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["economy", "compact", "midsize", "fullsize", "suv", "minivan", "luxury", "convertible"] } } },
+    "slotTransmission": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["automatic", "manual", "any"] } } },
+    "slotPace": { "allOf": [{ "$ref": "#/$defs/slotMeta" }], "properties": { "value": { "enum": ["relaxed", "moderate", "packed"] } } },
+
+    "resultState": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "enum": ["none", "fresh", "stale", "error"] },
+        "result_id": { "type": ["string", "null"], "description": "FK to search_results row." },
+        "card_id": { "type": ["string", "null"] },
+        "input_hash": { "type": ["string", "null"] },
+        "source": { "enum": ["mock", "live", "mock_fallback", null] },
+        "valid_from_revision": { "type": ["integer", "null"] },
+        "stale_reason": { "type": ["string", "null"] },
+        "fetched_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+
+    "selection": {
+      "type": ["object", "null"],
+      "required": ["option_id", "status", "selected_at_revision"],
+      "additionalProperties": false,
+      "properties": {
+        "option_id": { "type": "string" },
+        "result_id": { "type": ["string", "null"] },
+        "status": { "enum": ["selected", "needs_reconfirm", "booked"] },
+        "selected_at_revision": { "type": "integer" },
+        "summary": { "type": "string", "description": "Human-readable one-liner for the trip panel." },
+        "price": { "$ref": "#/$defs/money" },
+        "key_times": {
+          "type": "object",
+          "description": "Times other derivations depend on, e.g. outbound_arrival, return_departure.",
+          "additionalProperties": { "type": "string", "format": "date-time" }
+        },
+        "key_places": {
+          "type": "object",
+          "description": "Places other derivations depend on, e.g. arrival_airport, hotel_address.",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}
